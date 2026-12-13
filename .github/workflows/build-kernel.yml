@@ -59,7 +59,7 @@ jobs:
             rm -rf "$PROBE"
             DMG="$RUNNER_TEMP/uml-case-sensitive.sparseimage"
             MNT="$RUNNER_TEMP/uml-src"
-            hdiutil create -type SPARSE -fs 'HFS+JCS' -size 40g -ov "$DMG"
+            hdiutil create -type SPARSE -fs 'Case-sensitive Journaled HFS+' -size 40g -ov "$DMG"
             hdiutil attach -nobrowse -mountpoint "$MNT" "$DMG"
             : > "$MNT/.uml-case-probe.marker"
             if [ -e "$MNT/.UML-CASE-PROBE.MARKER" ]; then
