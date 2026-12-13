@@ -59,8 +59,14 @@ jobs:
             rm -rf "$PROBE"
             DMG="$RUNNER_TEMP/uml-case-sensitive.sparseimage"
             MNT="$RUNNER_TEMP/uml-src"
-            hdiutil create -type SPARSE -fs 'HFS+J' -size 40g -ov "$DMG"
+            hdiutil create -type SPARSE -fs 'HFS+JCS' -size 40g -ov "$DMG"
             hdiutil attach -nobrowse -mountpoint "$MNT" "$DMG"
+            : > "$MNT/.uml-case-probe.marker"
+            if [ -e "$MNT/.UML-CASE-PROBE.MARKER" ]; then
+              echo "FATAL: build volume is still case-insensitive"
+              exit 1
+            fi
+            rm -f "$MNT/.uml-case-probe.marker"
             echo "UML_SRC_ROOT=$MNT" >> "$GITHUB_ENV"
           else
             echo "RUNNER_TEMP is already case-sensitive; reusing it"
