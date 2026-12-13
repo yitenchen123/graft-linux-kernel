@@ -9,11 +9,11 @@ on:
   workflow_dispatch:
     inputs:
       product:
-        description: "内核产品"
+        description: "内核产品（默认 android：给 Android guest 用的内核）"
         required: true
-        default: "linux"
+        default: "android"
         type: choice
-        options: [linux, android]
+        options: [android, linux]
       btf:
         description: "开启 BTF（需 pahole v1.29+，较慢）"
         required: false
@@ -105,7 +105,8 @@ jobs:
           mkdir -p "$BUILD"
           echo "BUILD_DIR=$BUILD" >> "$GITHUB_ENV"
           . kernel/common/tooling/config-fragments.sh
-          PRODUCT="${{ github.event.inputs.product || 'linux' }}"
+          PRODUCT="${{ github.event.inputs.product || 'android' }}"
+          echo "BUILD_PRODUCT=$PRODUCT" >> "$GITHUB_ENV"
           case "$PRODUCT" in
             android) FRAG=kernel/mainline-6.18/config/android.fragment ;;
             *)       FRAG=kernel/mainline-6.18/config/mainline.fragment ;;
@@ -119,6 +120,14 @@ jobs:
           cd "$SRC"
           make ARCH=um SUBARCH=arm64 UML_HOST_OS=Darwin O="$BUILD" olddefconfig
           echo "olddefconfig OK"
+          # Android 内核必须满足 binder/SELinux/EROFS/COMPAT/4K 等必需 builtins
+          if [ "$PRODUCT" = android ]; then
+            python3 -B "$GITHUB_WORKSPACE/kernel/common/artifacts/verify-config-policy.py" \
+              --config "$BUILD/.config" \
+              --required "$GITHUB_WORKSPACE/kernel/mainline-6.18/config/android-required-builtins.txt" \
+              --forbidden "$GITHUB_WORKSPACE/kernel/mainline-6.18/config/android-forbidden-options.txt"
+            echo "android kernel config policy verified"
+          fi
 
       - name: Build vmlinux
         run: |
@@ -137,7 +146,7 @@ jobs:
       - name: Upload kernel artifact
         uses: actions/upload-artifact@v4
         with:
-          name: darwin-uml-kernel-${{ github.event.inputs.product || 'linux' }}
+          name: darwin-uml-kernel-android-6.18
           path: ${{ runner.temp }}/kernel-out/vmlinux
           if-no-files-found: error
 
