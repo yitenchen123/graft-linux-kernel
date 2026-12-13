@@ -74,7 +74,7 @@ index eeac8ec76eea0b72406a3a85cf4b08bf8c38ce9d..59a78eac66d9722b184243d82e8dd79f
 +
 +int uml_curr_cpu(void)
 +{
-+	long slot = __atomic_load_n(&current_cpu_slot, __ATOMIC_RELAXED);
++	long slot = -1; /* forced: use pthread_getspecific() safe path */
 +	uintptr_t base;
 +
 +	/*
