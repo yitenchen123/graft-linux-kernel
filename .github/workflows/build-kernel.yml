@@ -41,6 +41,9 @@ jobs:
           brew install llvm@18 make bison flex gnu-sed
           echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
           echo "$(brew --prefix gnu-sed)/libexec/gnubin" >> "$GITHUB_PATH"
+          # 内核 Makefile 要求 GNU Make >= 4.0；macOS 自带 3.81，需把 Homebrew 的 gmake 作为 make
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+          make --version | head -1
 
       - name: Ensure case-sensitive build location
         # source-location.sh 要求大小写敏感文件系统。多数 GitHub macOS
