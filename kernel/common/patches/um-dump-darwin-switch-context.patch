@@ -1,0 +1,57 @@
+From: graft diagnostics <graft@example.com>
+Subject: [PATCH] um: dump the full switch context and the frame below SP
+
+The resume path is switch_threads_dead's setjmp frame, but its saved
+x29/x30 are zero although __switch_to reaches it with bl.  Print every
+saved word of the live switch context plus the frame that the resumed
+epilogue is about to pop, so the next log shows what was actually saved.
+---
+ arch/um/kernel/process.c   | 30 ++++++++++++++++++++++++++++--
+ arch/um/os-Darwin/signal.c |  8 +++++---
+ 2 files changed, 35 insertions(+), 3 deletions(-)
+
+--- a/arch/um/kernel/process.c
++++ b/arch/um/kernel/process.c
+@@ -130,12 +130,24 @@
+ {
+ 	struct task_struct *task = current;
+ 	struct task_struct *previous = task->thread.prev_sched;
++	struct __jmp_buf *context = &task->thread.switch_buf[0];
++	unsigned long *stack = task_stack_page(task);
+ 
+-	os_warn("Darwin: fault in pid=%d(%s) state=%#x switch pc=%#lx lr=%#lx sp=%#lx fp=%#lx prev=%d\n",
++	os_warn("Darwin: fault in pid=%d(%s) state=%#x stack=%p top=%p buf=%p prev=%p(%d)\n",
+ 		task_pid_nr(task), task->comm, READ_ONCE(task->__state),
+-		task->thread.switch_buf[0].pc, task->thread.switch_buf[0].lr,
+-		task->thread.switch_buf[0].sp, task->thread.switch_buf[0].fp,
+-		previous != NULL ? task_pid_nr(previous) : -1);
++		stack, stack + THREAD_SIZE / sizeof(*stack), context,
++		previous, previous != NULL ? task_pid_nr(previous) : -1);
++	os_warn("Darwin: switch x19..x28:");
++	{
++		unsigned long *raw = (unsigned long *)context;
++		int index;
++		for (index = 0; index < 10; index++)
++			os_warn(" %#lx", raw[index]);
++	}
++	os_warn(" fp=%#lx lr=%#lx sp=%#lx pc=%#lx\n",
++		context->fp, context->lr, context->sp, context->pc);
++	os_warn("Darwin: entry proc=%p arg=%p\n",
++		task->thread.request.thread.proc, task->thread.request.thread.arg);
+ }
+ #endif
+ 
+--- a/arch/um/os-Darwin/signal.c
++++ b/arch/um/os-Darwin/signal.c
+@@ -126,7 +126,10 @@
+ 			 * words left on the faulting stack still name its callers.
+ 			 */
+ 			if (stack != NULL) {
+-				os_warn("Darwin POSIX stack:");
++				os_warn("Darwin POSIX stack below SP:");
++				for (index = -16; index < 0; index++)
++					os_warn(" %#lx", stack[index]);
++				os_warn("\nDarwin POSIX stack:");
+ 				for (index = 0; index < 48; index++)
+ 					os_warn(" %#lx", stack[index]);
+ 				os_warn("\n");
