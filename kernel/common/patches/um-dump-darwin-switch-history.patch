@@ -1,6 +1,6 @@
 --- a/arch/um/kernel/process.c	2026-12-14 00:42:36.922753738 +0800
-+++ b/arch/um/kernel/process.c	2026-12-14 00:43:11.415149195 +0800
-@@ -70,12 +70,79 @@
++++ b/arch/um/kernel/process.c	2026-12-14 01:27:29.337124701 +0800
+@@ -70,12 +70,120 @@
  	cpu_tasks[task_thread_info(task)->cpu] = task;
  }
  
@@ -24,6 +24,40 @@
 +};
 +static struct darwin_switch_rec darwin_sw_hist[DARWIN_SWITCH_HISTORY];
 +static unsigned int darwin_sw_hist_count;
++static struct task_struct *darwin_kthreadd;
++static int darwin_kthreadd_wipe_seen;
++
++static void darwin_dump_switch_history(struct task_struct *victim);
++
++/* Watch the suspended kthreadd's saved frame on every other-task switch.  The
++ * first switch at which it has gone all-zero names the task that ran across
++ * the wipe: that task is the one switching away right now.
++ */
++static void darwin_watch_kthreadd(struct task_struct *from,
++				  struct task_struct *to)
++{
++	struct task_struct *t = darwin_kthreadd;
++	unsigned long sp;
++	unsigned long base;
++	unsigned long top;
++	unsigned long *frame;
++
++	if (!t || darwin_kthreadd_wipe_seen || t == from)
++		return;
++	sp = t->thread.switch_buf[0].sp;
++	base = (unsigned long)task_stack_page(t);
++	top = base + THREAD_SIZE;
++	if (sp < base || sp + 4 * sizeof(unsigned long) > top)
++		return;
++	frame = (unsigned long *)sp;
++	if (frame[0] || frame[1] || frame[2] || frame[3])
++		return;
++	darwin_kthreadd_wipe_seen = 1;
++	os_warn("Darwin: kthreadd frame zeroed during %d(%s) run, seen at switch %d(%s)->%d(%s) sp=%#lx\n",
++		task_pid_nr(from), from->comm, task_pid_nr(from), from->comm,
++		task_pid_nr(to), to->comm, sp);
++	darwin_dump_switch_history(t);
++}
 +
 +static void darwin_record_switch(struct task_struct *from, struct task_struct *to)
 +{
@@ -33,6 +67,11 @@
 +	unsigned long base = (unsigned long)task_stack_page(to);
 +	unsigned long top = base + THREAD_SIZE;
 +	unsigned long *frame = (unsigned long *)sp;
++
++	if (task_pid_nr(from) == 2)
++		darwin_kthreadd = from;
++	if (task_pid_nr(to) == 2)
++		darwin_kthreadd = to;
 +
 +	rec->from_pid = task_pid_nr(from);
 +	rec->to_pid = task_pid_nr(to);
@@ -45,6 +84,8 @@
 +	 */
 +	rec->frame0 = (sp >= base && sp + sizeof(unsigned long) <= top) ?
 +		frame[0] : 0;
++
++	darwin_watch_kthreadd(from, to);
 +}
 +
 +static void darwin_dump_switch_history(struct task_struct *victim)
@@ -80,7 +121,7 @@
  	/* A task's switch context is written exactly once, by new_thread(), and
  	 * then by kernel_setjmp() whenever it is switched out.  A zero PC can only
  	 * mean "jump to address 0"; name the victim here instead of letting the
-@@ -104,6 +171,20 @@
+@@ -104,6 +212,20 @@
  			      to->thread.switch_buf[0].sp, base, top);
  	}
  
