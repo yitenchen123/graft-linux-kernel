@@ -1,0 +1,22 @@
+From: graft diagnostics <graft@example.com>
+Subject: [PATCH] um: diag: print kthreadd fn pointer before fn(arg)
+
+Temporary diagnosis for the kthreadd pc=0 fault.
+
+Signed-off-by: graft diagnostics <graft@example.com>
+---
+ arch/um/kernel/process.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/arch/um/kernel/process.c b/arch/um/kernel/process.c
+--- a/arch/um/kernel/process.c
++++ b/arch/um/kernel/process.c
+@@ -138,6 +138,8 @@ void new_thread_handler(void)
+ 	/*
+ 	 * callback returns only if the kernel thread execs a process
+ 	 */
++	printk(KERN_ERR "DIAG new_thread_handler: pid=%d fn=%pS\n",
++	       current->pid, fn);
+ 	fn(arg);
+ 	userspace(&current->thread.regs.regs);
+ }
