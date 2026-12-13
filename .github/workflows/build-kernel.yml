@@ -114,7 +114,9 @@ jobs:
           echo "BUILD_PRODUCT=$PRODUCT" >> "$GITHUB_ENV"
           cp "$GITHUB_WORKSPACE/config/android.generated.config" "$BUILD/.config"
           cd "$SRC"
-          make ARCH=um SUBARCH=arm64 UML_HOST_OS=Darwin O="$BUILD" olddefconfig
+          # Kconfig 用 $(LD) 检测链接器；macOS 自带 ld 不支持 --version，须显式用 ld.lld
+          make ARCH=um SUBARCH=arm64 UML_HOST_OS=Darwin O="$BUILD" \
+            CC=clang LD=ld.lld HOSTLD=ld.lld olddefconfig
           echo "olddefconfig OK"
           # Android 内核必须满足 binder/SELinux/EROFS/COMPAT/4K 等必需 builtins
           if [ "$PRODUCT" = android ]; then
@@ -133,7 +135,7 @@ jobs:
           export DARWIN_SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
           cd "$SRC"
           make -j$(sysctl -n hw.ncpu) ARCH=um SUBARCH=arm64 UML_HOST_OS=Darwin \
-            O="$BUILD" CC=clang LD=ld.lld
+            O="$BUILD" CC=clang LD=ld.lld HOSTLD=ld.lld
           test -f "$BUILD/vmlinux"
           echo "=== built kernel ==="
           file "$BUILD/vmlinux"
