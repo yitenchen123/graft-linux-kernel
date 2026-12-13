@@ -148,3 +148,4 @@ patch	um-tell-the-Darwin-host-which-code-pages-cannot-change.patch
 patch	um-report-darwin-entry-returns.patch
 patch	um-report-darwin-longjmp-target.patch
 patch	um-dump-darwin-switch-context.patch
+patch	um-trace-darwin-task-stack-reuse.patch

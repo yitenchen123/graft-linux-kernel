@@ -1,0 +1,83 @@
+From: graft diagnostics <graft@example.com>
+Subject: [PATCH] um: catch a task stack that is zeroed underneath a live task
+
+The resumed switch frame is zero while a frame written after resume is
+intact, so the task stack was memset while the task was switched out.
+Only the reused-stack clearing in alloc_thread_stack_node does that.
+Log every stack alloc/free and verify in __switch_to that the saved SP
+lies inside the target task's own stack.
+---
+ kernel/fork.c            | 16 ++++++++++++++++
+ arch/um/kernel/process.c | 18 ++++++++++++++----
+ 2 files changed, 30 insertions(+), 4 deletions(-)
+
+--- a/kernel/fork.c
++++ b/kernel/fork.c
+@@ -306,6 +306,10 @@
+ 
+ 		tsk->stack_vm_area = vm_area;
+ 		tsk->stack = stack;
++#ifdef UML_HOST_DARWIN
++		pr_err("Darwin: stack alloc (cached) %#lx current=%d\n",
++		       (unsigned long)stack, task_pid_nr(current));
++#endif
+ 		return 0;
+ 	}
+ 
+@@ -328,11 +332,20 @@
+ 	tsk->stack_vm_area = vm_area;
+ 	stack = kasan_reset_tag(stack);
+ 	tsk->stack = stack;
++#ifdef UML_HOST_DARWIN
++	pr_err("Darwin: stack alloc (new) %#lx current=%d\n",
++	       (unsigned long)stack, task_pid_nr(current));
++#endif
+ 	return 0;
+ }
+ 
+ static void free_thread_stack(struct task_struct *tsk)
+ {
++#ifdef UML_HOST_DARWIN
++	pr_err("Darwin: stack free %#lx task=%d(%s) state=%#x current=%d\n",
++	       (unsigned long)tsk->stack, task_pid_nr(tsk), tsk->comm,
++	       READ_ONCE(tsk->__state), task_pid_nr(current));
++#endif
+ 	if (!try_release_thread_stack_to_cache(tsk->stack_vm_area))
+ 		thread_stack_delayed_free(tsk);
+ 
+--- a/arch/um/kernel/process.c
++++ b/arch/um/kernel/process.c
+@@ -93,6 +93,17 @@
+ 		      task_pid_nr(from), from->comm,
+ 		      READ_ONCE(from->__state));
+ 
++	{
++		unsigned long base = (unsigned long)task_stack_page(to);
++		unsigned long top = base + THREAD_SIZE;
++
++		if (to->thread.switch_buf[0].sp < base ||
++		    to->thread.switch_buf[0].sp >= top)
++			panic("Darwin: task %d(%s) switch sp=%#lx outside stack [%#lx,%#lx)",
++			      task_pid_nr(to), to->comm,
++			      to->thread.switch_buf[0].sp, base, top);
++	}
++
+ 	switch_threads_dead(&from->thread.switch_buf, &to->thread.switch_buf,
+ 			    READ_ONCE(from->__state) == TASK_DEAD);
+ #else
+@@ -133,10 +144,12 @@
+ 	struct __jmp_buf *context = &task->thread.switch_buf[0];
+ 	unsigned long *stack = task_stack_page(task);
+ 
+-	os_warn("Darwin: fault in pid=%d(%s) state=%#x stack=%p top=%p buf=%p prev=%p(%d)\n",
++	os_warn("Darwin: fault in pid=%d(%s) state=%#x stack=%#lx top=%#lx buf=%#lx prev_pid=%d\n",
+ 		task_pid_nr(task), task->comm, READ_ONCE(task->__state),
+-		stack, stack + THREAD_SIZE / sizeof(*stack), context,
+-		previous, previous != NULL ? task_pid_nr(previous) : -1);
++		(unsigned long)stack,
++		(unsigned long)(stack + THREAD_SIZE / sizeof(*stack)),
++		(unsigned long)context,
++		previous != NULL ? task_pid_nr(previous) : -1);
+ 	os_warn("Darwin: switch x19..x28:");
+ 	{
+ 		unsigned long *raw = (unsigned long *)context;
