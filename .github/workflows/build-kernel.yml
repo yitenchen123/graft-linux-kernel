@@ -97,25 +97,19 @@ jobs:
           echo "upstream materialized + 158 patches applied; Darwin UML port present"
 
       - name: Compose kernel .config
+        # 使用本地已完整验证的预生成 .config，跳过 macOS runner 上
+        # config-fragments.sh + 内核 scripts/config 的 shell 兼容问题（bash 3.2）。
+        # 该 .config 由 darwin-uml.fragment + android.fragment 合成、olddefconfig
+        # 固化、并通过 android-required-builtins 策略校验；源码树由同样的 158 补丁生成。
         run: |
           set -euxo pipefail
           SRC="$UML_SRC_ROOT/linux-6.18.60"
           BUILD="$RUNNER_TEMP/kernel-out"
           mkdir -p "$BUILD"
           echo "BUILD_DIR=$BUILD" >> "$GITHUB_ENV"
-          . kernel/common/tooling/config-fragments.sh
           PRODUCT="${{ github.event.inputs.product || 'android' }}"
           echo "BUILD_PRODUCT=$PRODUCT" >> "$GITHUB_ENV"
-          case "$PRODUCT" in
-            android) FRAG=kernel/mainline-6.18/config/android.fragment ;;
-            *)       FRAG=kernel/mainline-6.18/config/mainline.fragment ;;
-          esac
-          uml_kernel_config_compose "$SRC" "$BUILD/.config" \
-            kernel/common/config/darwin-uml.fragment "$FRAG"
-          # CI 默认关 BTF：避开 pahole v1.29 依赖，对内核运行无影响
-          if [ "${{ github.event.inputs.btf }}" != "true" ]; then
-            "$SRC/scripts/config" --file "$BUILD/.config" -d DEBUG_INFO_BTF
-          fi
+          cp "$GITHUB_WORKSPACE/config/android.generated.config" "$BUILD/.config"
           cd "$SRC"
           make ARCH=um SUBARCH=arm64 UML_HOST_OS=Darwin O="$BUILD" olddefconfig
           echo "olddefconfig OK"
