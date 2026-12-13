@@ -42,16 +42,28 @@ jobs:
           echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
           echo "$(brew --prefix gnu-sed)/libexec/gnubin" >> "$GITHUB_PATH"
 
-      - name: Create case-sensitive build volume
-        # source-location.sh 要求大小写敏感文件系统；APFS 默认不敏感，
-        # 在 $RUNNER_TEMP 建一个大小写敏感的稀疏磁盘映像并挂载。
+      - name: Ensure case-sensitive build location
+        # source-location.sh 要求大小写敏感文件系统。多数 GitHub macOS
+        # runner 的 $RUNNER_TEMP 本身就是大小写敏感卷；先探测，若已满足就
+        # 直接复用，否则建 HFS+ (case-sensitive) 稀疏映像（兼容性最好）。
         run: |
           set -euxo pipefail
-          DMG="$RUNNER_TEMP/uml-case-sensitive.sparseimage"
-          MNT="$RUNNER_TEMP/uml-src"
-          hdiutil create -type SPARSE -fs 'APFS (Case-sensitive)' -size 40g -ov "$DMG"
-          hdiutil attach -nobrowse -mountpoint "$MNT" "$DMG"
-          echo "UML_SRC_ROOT=$MNT" >> "$GITHUB_ENV"
+          PROBE="$RUNNER_TEMP/.uml-case-probe.$$"
+          mkdir -p "$PROBE"
+          : > "$PROBE/marker"
+          if [ -e "$PROBE/MARKER" ]; then
+            echo "RUNNER_TEMP is case-INSENSITIVE, creating HFS+ case-sensitive volume"
+            rm -rf "$PROBE"
+            DMG="$RUNNER_TEMP/uml-case-sensitive.sparseimage"
+            MNT="$RUNNER_TEMP/uml-src"
+            hdiutil create -type SPARSE -fs 'HFS+J' -size 40g -ov "$DMG"
+            hdiutil attach -nobrowse -mountpoint "$MNT" "$DMG"
+            echo "UML_SRC_ROOT=$MNT" >> "$GITHUB_ENV"
+          else
+            echo "RUNNER_TEMP is already case-sensitive; reusing it"
+            rm -rf "$PROBE"
+            echo "UML_SRC_ROOT=$RUNNER_TEMP/uml-src" >> "$GITHUB_ENV"
+          fi
 
       - name: Materialize pinned upstream Linux 6.18.60
         run: |
