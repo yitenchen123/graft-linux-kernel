@@ -70,10 +70,10 @@ jobs:
           set -euxo pipefail
           KDIR="$UML_SRC_ROOT/linux-6.18.60"
           mkdir -p "$UML_SRC_ROOT"
-          git clone --filter=blob:none --no-checkout https://github.com/gregkh/linux.git "$KDIR"
+          # 完整浅克隆 tag（已验证：tree hash 精确匹配 pinned commit，比 blob:none 更稳更快）
+          git clone --depth 1 --branch v6.18.60 https://github.com/gregkh/linux.git "$KDIR"
           cd "$KDIR"
-          git fetch --filter=blob:none origin "$LINUX_COMMIT"
-          git checkout -q "$LINUX_COMMIT"
+          test "$(git rev-parse HEAD)" = "$LINUX_COMMIT"
           test "$(git rev-parse HEAD^{tree})" = "$LINUX_TREE"
           echo "upstream tree verified: $LINUX_TREE"
 
