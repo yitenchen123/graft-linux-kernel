@@ -1,0 +1,54 @@
+--- a/arch/um/os-Darwin/skas/process.c	2026-12-14 00:21:28.838127468 +0800
++++ b/arch/um/os-Darwin/skas/process.c	2026-12-14 00:21:28.839127479 +0800
+@@ -277,6 +277,34 @@
+ 	(*buffer)[0].lr = (unsigned long)new_thread_returned;
+ }
+ 
++#ifdef UML_HOST_DARWIN
++/* Diagnostic: capture the suspended frame at both ends of a switch so we can
++ * tell whether the kernel task stack was wiped while the task was switched
++ * out (OUT frame nonzero, IN frame zero) or was never written.  Dump the
++ * kthreadd stack (64 KiB region containing 0xcc0820000) on every switch, and
++ * any other switch whose resumed frame has already gone all-zero.
++ */
++static void darwin_dump_switch_frame(jmp_buf *buf, int entering)
++{
++	unsigned long sp = (*buf)[0].sp;
++	unsigned long *frame = (unsigned long *)sp;
++	unsigned long region = sp & ~0xffffUL;
++	int suspicious = sp != 0 && frame[0] == 0 && frame[1] == 0 &&
++			 frame[2] == 0 && frame[3] == 0;
++	static int budget = 64;
++	int index;
++
++	if (region != 0xcc0820000UL && !(suspicious && budget-- > 0))
++		return;
++	os_warn("Darwin SW %s sp=%#lx pc=%#lx fp=%#lx x19=%#lx x20=%#lx x21=%#lx:",
++		entering ? "IN" : "OUT", sp, (*buf)[0].pc, (*buf)[0].fp,
++		(*buf)[0].x19, (*buf)[0].x20, (*buf)[0].x21);
++	for (index = 0; index < 8; index++)
++		os_warn(" %#lx", frame[index]);
++	os_warn("\n");
++}
++#endif
++
+ void switch_threads_dead(jmp_buf *from_key, jmp_buf *to_key, int from_dead)
+ {
+ 	/* The scheduler enters with local IRQs disabled.  Keep the logical IRQ/TLS
+@@ -284,9 +312,15 @@
+ 	 * moves.  Dead tasks are never resumed, so their final stack need not be
+ 	 * saved.
+ 	 */
++	int n;
++
+ 	if (from_dead)
+ 		UML_LONGJMP(to_key, 1);
+-	if (UML_SETJMP(from_key) == 0)
++	n = UML_SETJMP(from_key);
++#ifdef UML_HOST_DARWIN
++	darwin_dump_switch_frame(from_key, n != 0);
++#endif
++	if (n == 0)
+ 		UML_LONGJMP(to_key, 1);
+ }
+ 
