@@ -139,8 +139,27 @@ jobs:
           export KCFLAGS="-include um-prelude.h"
           export HOSTCFLAGS="-include um-prelude.h"
           cd "$SRC"
+          # Apple SDK 没有 copy_file_range 符号。gen_init_cpio 自带 read/write
+          # fallback，因此 Darwin host 上直接关掉这个可选快路径。
+          python3 - <<'PY'
+          p = "usr/gen_init_cpio.c"
+          s = open(p, encoding="utf-8").read()
+          old = "\t\t\tthis_read = copy_file_range(file, NULL, outfd, NULL, size, 0);"
+          new = (
+              "#ifdef __APPLE__\n"
+              "\t\t\tthis_read = -1;\n"
+              "#else\n"
+              "\t\t\tthis_read = copy_file_range(file, NULL, outfd, NULL, size, 0);\n"
+              "#endif"
+          )
+          assert old in s, "gen_init_cpio.c copy_file_range call not found"
+          open(p, "w", encoding="utf-8").write(s.replace(old, new, 1))
+          PY
+          # Xcode ar 不支持 Linux Makefile 的 -D 确定性归档选项，统一换 LLVM binutils。
           make -j$(sysctl -n hw.ncpu) ARCH=um SUBARCH=arm64 UML_HOST_OS=Darwin \
-            O="$BUILD" CC=clang LD=ld.lld HOSTLD=ld.lld
+            O="$BUILD" CC=clang LD=ld.lld HOSTLD=ld.lld HOSTAR=llvm-ar \
+            AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump \
+            STRIP=llvm-strip READELF=llvm-readelf
           test -f "$BUILD/vmlinux"
           echo "=== built kernel ==="
           file "$BUILD/vmlinux"
