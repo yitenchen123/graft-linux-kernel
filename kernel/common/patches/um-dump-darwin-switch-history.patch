@@ -1,0 +1,103 @@
+--- a/arch/um/kernel/process.c	2026-12-14 00:42:36.922753738 +0800
++++ b/arch/um/kernel/process.c	2026-12-14 00:43:11.415149195 +0800
+@@ -70,12 +70,79 @@
+ 	cpu_tasks[task_thread_info(task)->cpu] = task;
+ }
+ 
++#ifdef UML_HOST_DARWIN
++/* The incoming task's suspended switch frame lives on its own kernel stack
++ * above the saved SP.  When that region comes back all-zero although the
++ * outgoing switch wrote it, something scribbled over a switched-out task's
++ * stack.  Keep a short ring of recent switches, with task names and the
++ * incoming task's first frame word, so the boot log shows exactly which
++ * tasks ran across the fatal suspension.
++ */
++#define DARWIN_SWITCH_HISTORY 32
++struct darwin_switch_rec {
++	int from_pid;
++	int to_pid;
++	char from_comm[TASK_COMM_LEN];
++	char to_comm[TASK_COMM_LEN];
++	unsigned long to_stack;
++	unsigned long to_sp;
++	unsigned long frame0;
++};
++static struct darwin_switch_rec darwin_sw_hist[DARWIN_SWITCH_HISTORY];
++static unsigned int darwin_sw_hist_count;
++
++static void darwin_record_switch(struct task_struct *from, struct task_struct *to)
++{
++	struct darwin_switch_rec *rec =
++		&darwin_sw_hist[darwin_sw_hist_count++ % DARWIN_SWITCH_HISTORY];
++	unsigned long sp = to->thread.switch_buf[0].sp;
++	unsigned long base = (unsigned long)task_stack_page(to);
++	unsigned long top = base + THREAD_SIZE;
++	unsigned long *frame = (unsigned long *)sp;
++
++	rec->from_pid = task_pid_nr(from);
++	rec->to_pid = task_pid_nr(to);
++	memcpy(rec->from_comm, from->comm, TASK_COMM_LEN);
++	memcpy(rec->to_comm, to->comm, TASK_COMM_LEN);
++	rec->to_stack = base;
++	rec->to_sp = sp;
++	/* A task that has never run keeps sp == top and owns no saved frame;
++	 * reading it would touch the guard gap past its stack.
++	 */
++	rec->frame0 = (sp >= base && sp + sizeof(unsigned long) <= top) ?
++		frame[0] : 0;
++}
++
++static void darwin_dump_switch_history(struct task_struct *victim)
++{
++	unsigned int total = darwin_sw_hist_count;
++	unsigned int first;
++	unsigned int index;
++
++	os_warn("Darwin switch history for task %d(%s) stack=%#lx sp=%#lx frame=%#lx:\n",
++		task_pid_nr(victim), victim->comm,
++		(unsigned long)task_stack_page(victim),
++		victim->thread.switch_buf[0].sp,
++		((unsigned long *)victim->thread.switch_buf[0].sp)[0]);
++	first = total > DARWIN_SWITCH_HISTORY ? total - DARWIN_SWITCH_HISTORY : 0;
++	for (index = first; index < total; index++) {
++		struct darwin_switch_rec *rec =
++			&darwin_sw_hist[index % DARWIN_SWITCH_HISTORY];
++
++		os_warn("  %d(%s)->%d(%s) stack=%#lx sp=%#lx f0=%#lx\n",
++			rec->from_pid, rec->from_comm, rec->to_pid, rec->to_comm,
++			rec->to_stack, rec->to_sp, rec->frame0);
++	}
++}
++#endif
++
+ struct task_struct *__switch_to(struct task_struct *from, struct task_struct *to)
+ {
+ 	to->thread.prev_sched = from;
+ 	set_current(to);
+ 
+ #ifdef UML_HOST_DARWIN
++	darwin_record_switch(from, to);
+ 	/* A task's switch context is written exactly once, by new_thread(), and
+ 	 * then by kernel_setjmp() whenever it is switched out.  A zero PC can only
+ 	 * mean "jump to address 0"; name the victim here instead of letting the
+@@ -104,6 +171,20 @@
+ 			      to->thread.switch_buf[0].sp, base, top);
+ 	}
+ 
++	{
++		unsigned long base = (unsigned long)task_stack_page(to);
++		unsigned long top = base + THREAD_SIZE;
++		unsigned long sp = to->thread.switch_buf[0].sp;
++
++		if (sp >= base && sp + 4 * sizeof(unsigned long) <= top) {
++			unsigned long *frame = (unsigned long *)sp;
++
++			if (frame[0] == 0 && frame[1] == 0 &&
++			    frame[2] == 0 && frame[3] == 0)
++				darwin_dump_switch_history(to);
++		}
++	}
++
+ 	switch_threads_dead(&from->thread.switch_buf, &to->thread.switch_buf,
+ 			    READ_ONCE(from->__state) == TASK_DEAD);
+ #else
