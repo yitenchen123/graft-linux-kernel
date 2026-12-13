@@ -1,0 +1,71 @@
+From: graft diagnostics <graft@example.com>
+Subject: [PATCH] um: name the task an unexpected Darwin entry return came from
+
+A task entry entered by kernel_longjmp starts with LR=0, so any accidental
+return becomes an instruction fetch from address 0 that UML reports only as
+"Segfault with no mm". Point the initial link register at a named trap and
+print the host LR/SP/FP plus the faulting stack so the returning frame is
+identifiable from a single boot log.
+---
+ arch/um/os-Darwin/signal.c       | 21 ++++++++++++++++++---
+ arch/um/os-Darwin/skas/process.c | 10 ++++++++++
+ 2 files changed, 28 insertions(+), 3 deletions(-)
+
+--- a/arch/um/os-Darwin/signal.c
++++ b/arch/um/os-Darwin/signal.c
+@@ -112,11 +112,25 @@
+ 	    !segv_resumes_at_recovery(FAULT_ADDRESS(registers.faultinfo))) {
+ 		os_warn("Darwin POSIX signal=%d pc=%#lx\n", signal,
+ 			UPT_IP(&registers));
+-		if (signal == SIGSEGV || signal == SIGBUS)
+-			os_warn("Darwin POSIX fault signal=%d pc=%#lx far=%#lx esr=%#x\n",
+-				signal, UPT_IP(&registers),
++		if (signal == SIGSEGV || signal == SIGBUS) {
++			unsigned long *stack = (unsigned long *)UPT_SP(&registers);
++			int index;
++
++			os_warn("Darwin POSIX fault signal=%d pc=%#lx lr=%#lx sp=%#lx fp=%#lx far=%#lx esr=%#x\n",
++				signal, UPT_IP(&registers), UPT_LR(&registers),
++				UPT_SP(&registers), UPT_FP(&registers),
+ 				FAULT_ADDRESS(registers.faultinfo),
+ 				context->uc_mcontext->__es.__esr);
++			/* A fetch from address 0 loses the returning frame; the
++			 * words left on the faulting stack still name its callers.
++			 */
++			if (stack != NULL) {
++				os_warn("Darwin POSIX stack:");
++				for (index = 0; index < 16; index++)
++					os_warn(" %#lx", stack[index]);
++				os_warn("\n");
++			}
++		}
+ 	}
+ 	if (sig_info[signal] != NULL)
+ 		sig_info[signal](signal, (struct siginfo *)info, &registers,
+--- a/arch/um/os-Darwin/skas/process.c
++++ b/arch/um/os-Darwin/skas/process.c
+@@ -241,6 +241,12 @@
+ 		panic("Darwin: unable to update task timer signal mask");
+ }
+ 
++static void __attribute__((noreturn)) new_thread_returned(void)
++{
++	panic("Darwin: task pid=%d returned from its entry", get_current_pid());
++	__builtin_unreachable();
++}
++
+ void new_thread(void *stack, jmp_buf *buffer, void (*handler)(void))
+ {
+ 	/* Linux task state is stackful guest-kernel state.  A runnable task borrows
+@@ -254,6 +260,11 @@
+ 	 * function-entry stack pointer itself to remain 16-byte aligned.
+ 	 */
+ 	(*buffer)[0].JB_SP = (unsigned long)stack + UM_THREAD_SIZE;
++	/* A task entry never returns: it ends in userspace() or do_exit().  Branch
++	 * to a named trap instead of leaving LR=0 so an unexpected return reports
++	 * the task that did it rather than a bare fetch from address zero.
++	 */
++	(*buffer)[0].lr = (unsigned long)new_thread_returned;
+ }
+ 
+ void switch_threads_dead(jmp_buf *from_key, jmp_buf *to_key, int from_dead)

@@ -27,6 +27,10 @@ env:
   LINUX_TREE: 9231c4adacfb0401b6383f598da2eecf873c6f8f
   FINAL_TREE: aa3a787a87913d9c4f1881b369122e35d76b58eb
 
+# The release asset published below is what graft-ios boots in its macOS CI.
+permissions:
+  contents: write
+
 jobs:
   build-kernel:
     name: Replay + build arm64 Darwin UML kernel
@@ -177,6 +181,19 @@ jobs:
           name: darwin-uml-kernel-android-6.18
           path: ${{ runner.temp }}/kernel-out/vmlinux
           if-no-files-found: error
+
+      # Publish the freshly built kernel to the release the app-side CI
+      # downloads. Without this the consumer keeps booting a stale vmlinux.
+      - name: Publish kernel release asset
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          xz -6 -T0 -c "$BUILD_DIR/vmlinux" > "$RUNNER_TEMP/vmlinux.xz"
+          ls -lh "$RUNNER_TEMP/vmlinux.xz"
+          gh release upload vmlinux-6.18-android-uml-darwin \
+            "$RUNNER_TEMP/vmlinux.xz" --clobber --repo "$GITHUB_REPOSITORY"
 
       - name: Detach build volume
         if: always()
