@@ -1,0 +1,21 @@
+From: graft diagnostics <graft@example.com>
+Subject: [PATCH] um: allow a task entry SP at the exact top of its stack
+
+new_thread() enters a task with SP == stack top, so the bounds check
+must accept equality; otherwise the very first switch to a fresh task
+panics before the stack-reuse trace can run.
+---
+ arch/um/kernel/process.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+--- a/arch/um/kernel/process.c
++++ b/arch/um/kernel/process.c
+@@ -98,7 +98,7 @@
+ 		unsigned long top = base + THREAD_SIZE;
+ 
+ 		if (to->thread.switch_buf[0].sp < base ||
+-		    to->thread.switch_buf[0].sp >= top)
++		    to->thread.switch_buf[0].sp > top)
+ 			panic("Darwin: task %d(%s) switch sp=%#lx outside stack [%#lx,%#lx)",
+ 			      task_pid_nr(to), to->comm,
+ 			      to->thread.switch_buf[0].sp, base, top);
