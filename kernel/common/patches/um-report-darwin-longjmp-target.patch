@@ -1,0 +1,126 @@
+From: graft diagnostics <graft@example.com>
+Subject: [PATCH] um: catch a PC=0 longjmp and report the live switch context
+
+The boot still dies in T2 with host pc=0 lr=0 on an all-zero kernel stack,
+which a task-entry return would already have trapped.  Check the longjmp
+target itself, name the task whose context is live on the faulting carrier,
+and dump the whole used stack.
+---
+ arch/arm64/um/setjmp.S                 |  7 +++++++
+ arch/um/include/shared/kern_util.h     |  4 ++++
+ arch/um/kernel/process.c               | 25 +++++++++++++++++++++++
+ arch/um/os-Darwin/signal.c             |  3 +++
+ arch/um/os-Darwin/skas/process.c       | 11 ++++++++++
+ 5 files changed, 49 insertions(+)
+
+--- a/arch/um/kernel/process.c
++++ b/arch/um/kernel/process.c
+@@ -76,6 +76,23 @@
+ 	set_current(to);
+ 
+ #ifdef UML_HOST_DARWIN
++	/* A task's switch context is written exactly once, by new_thread(), and
++	 * then by kernel_setjmp() whenever it is switched out.  A zero PC can only
++	 * mean "jump to address 0"; name the victim here instead of letting the
++	 * host report a bare fetch fault.
++	 */
++	if (to->thread.switch_buf[0].pc == 0 ||
++	    to->thread.switch_buf[0].sp == 0)
++		panic("Darwin: task %d(%s) has an invalid switch context "
++		      "pc=%#lx lr=%#lx sp=%#lx fp=%#lx; from %d(%s) state=%#x",
++		      task_pid_nr(to), to->comm,
++		      to->thread.switch_buf[0].pc,
++		      to->thread.switch_buf[0].lr,
++		      to->thread.switch_buf[0].sp,
++		      to->thread.switch_buf[0].fp,
++		      task_pid_nr(from), from->comm,
++		      READ_ONCE(from->__state));
++
+ 	switch_threads_dead(&from->thread.switch_buf, &to->thread.switch_buf,
+ 			    READ_ONCE(from->__state) == TASK_DEAD);
+ #else
+@@ -108,6 +125,20 @@
+ 	return task_pid_nr(current);
+ }
+ 
++#ifdef UML_HOST_DARWIN
++void darwin_dump_current_switch(void)
++{
++	struct task_struct *task = current;
++	struct task_struct *previous = task->thread.prev_sched;
++
++	os_warn("Darwin: fault in pid=%d(%s) state=%#x switch pc=%#lx lr=%#lx sp=%#lx fp=%#lx prev=%d\n",
++		task_pid_nr(task), task->comm, READ_ONCE(task->__state),
++		task->thread.switch_buf[0].pc, task->thread.switch_buf[0].lr,
++		task->thread.switch_buf[0].sp, task->thread.switch_buf[0].fp,
++		previous != NULL ? task_pid_nr(previous) : -1);
++}
++#endif
++
+ /*
+  * This is called magically, by its address being stuffed in a jmp_buf
+  * and being longjmp-d to.
+--- a/arch/um/include/shared/kern_util.h
++++ b/arch/um/include/shared/kern_util.h
+@@ -68,6 +68,10 @@
+  */
+ extern int __uml_cant_sleep(void);
+ extern int get_current_pid(void);
++#ifdef UML_HOST_DARWIN
++/* Host-fault diagnostics: describe the task whose switch context is live. */
++extern void darwin_dump_current_switch(void);
++#endif
+ extern int copy_from_user_proc(void *to, void *from, int size);
+ extern char *uml_strdup(const char *string);
+ int uml_need_resched(void);
+--- a/arch/um/os-Darwin/signal.c
++++ b/arch/um/os-Darwin/signal.c
+@@ -121,12 +121,13 @@
+ 				UPT_SP(&registers), UPT_FP(&registers),
+ 				FAULT_ADDRESS(registers.faultinfo),
+ 				context->uc_mcontext->__es.__esr);
++			darwin_dump_current_switch();
+ 			/* A fetch from address 0 loses the returning frame; the
+ 			 * words left on the faulting stack still name its callers.
+ 			 */
+ 			if (stack != NULL) {
+ 				os_warn("Darwin POSIX stack:");
+-				for (index = 0; index < 16; index++)
++				for (index = 0; index < 48; index++)
+ 					os_warn(" %#lx", stack[index]);
+ 				os_warn("\n");
+ 			}
+--- a/arch/um/os-Darwin/skas/process.c
++++ b/arch/um/os-Darwin/skas/process.c
+@@ -247,6 +247,16 @@
+ 	__builtin_unreachable();
+ }
+ 
++void __attribute__((noreturn)) kernel_longjmp_zero(unsigned long *buffer,
++						  unsigned long value,
++						  unsigned long caller)
++{
++	panic("Darwin: longjmp to PC=0 buffer=%p caller=%p value=%lu lr=%#lx sp=%#lx fp=%#lx pid=%d",
++	      buffer, (void *)caller, value, buffer[11], buffer[12], buffer[10],
++	      get_current_pid());
++	__builtin_unreachable();
++}
++
+ void new_thread(void *stack, jmp_buf *buffer, void (*handler)(void))
+ {
+ 	/* Linux task state is stackful guest-kernel state.  A runnable task borrows
+--- a/arch/arm64/um/setjmp.S
++++ b/arch/arm64/um/setjmp.S
+@@ -30,6 +30,12 @@
+ 	.p2align 2
+ 	.globl UML_C_SYMBOL(kernel_longjmp)
+ UML_C_SYMBOL(kernel_longjmp):
++	ldr	x16, [x0, #104]
++	cbnz	x16, 1f
++	/* PC==0 would be a fetch from address zero with no trace. */
++	mov	x2, x30
++	bl	UML_C_SYMBOL(kernel_longjmp_zero)
++1:
+ 	ldp	x19, x20, [x0, #0]
+ 	ldp	x21, x22, [x0, #16]
+ 	ldp	x23, x24, [x0, #32]
