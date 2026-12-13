@@ -135,6 +135,9 @@ jobs:
           export DARWIN_SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
           # macOS SDK 无 Linux <elf.h>；随仓库携带标准 elf.h，供 scripts/mod/mk_elfconfig 等 host 工具用
           export CPATH="$GITHUB_WORKSPACE/host-include${CPATH:+:$CPATH}"
+          # 注入 macOS 缺失的 Linux-isms（O_LARGEFILE / copy_file_range 声明）
+          export KCFLAGS="-include um-prelude.h"
+          export HOSTCFLAGS="-include um-prelude.h"
           cd "$SRC"
           make -j$(sysctl -n hw.ncpu) ARCH=um SUBARCH=arm64 UML_HOST_OS=Darwin \
             O="$BUILD" CC=clang LD=ld.lld HOSTLD=ld.lld
