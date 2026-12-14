@@ -584,3 +584,11 @@ CONFIG_MEDIA_SUPPORT_FILTER=y
 CONFIG_MEDIA_PLATFORM_SUPPORT=y
 CONFIG_VIDEO_DEV=y
 CONFIG_VIRTIO_VIDEO=y
+
+# The Darwin host port has no reliable nanosecond time base while the guest
+# timer is stalled, so jitterentropy's boot-time calibration never finishes:
+# jent_mod_init spins forever in jent_entropy_init/jent_measure_jitter and
+# boot stops mid-initcall, before the root filesystem is mounted. Leave the
+# jitter RNG out of the image; the CRNG still mixes interrupts, the boot seed
+# and other sources.
+# CONFIG_CRYPTO_JITTERENTROPY is not set
