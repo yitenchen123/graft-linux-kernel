@@ -488,12 +488,12 @@ index 0000000000000000000000000000000000000000..4e03a2424252b6cf64aa8cb97850a8a1
 +
 +int os_file_size(const char *path, unsigned long long *size)
 +{
-+	struct uml_stat status;
-+	int error = os_stat_file(path, &status);
-+
-+	if (error < 0)
-+		return error;
-+	*size = status.ust_size;
++	int fd = open(path, O_RDONLY);
++	off_t end = (fd < 0) ? -1 : lseek(fd, 0, SEEK_END);
++	int error = errno;
++	if (fd >= 0) close(fd);
++	if (end < 0) return -error;
++	*size = end;
 +	return 0;
 +}
 +
