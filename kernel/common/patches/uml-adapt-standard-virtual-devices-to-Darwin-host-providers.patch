@@ -899,7 +899,7 @@ index 37455e74d31452c9bccd1487647c19d01f921400..739c7c843662d2a6b8fd8521e5f211c9
  
  	if (ret < 0) {
  		if (ret == -ENOMEM)
-@@ -1393,6 +1492,48 @@ static int map_error(int error_code)
+@@ -1393,6 +1492,61 @@ static int map_error(int error_code)
   * will result in unpredictable behaviour and/or crashes.
   */
  
@@ -921,6 +921,19 @@ index 37455e74d31452c9bccd1487647c19d01f921400..739c7c843662d2a6b8fd8521e5f211c9
 +			return length;
 +		}
 +		completed += count;
++	}
++	if (length >= 1028) {
++		static int darwin_ubd_read_logged;
++
++		if (!darwin_ubd_read_logged) {
++			u32 magic;
++
++			memcpy(&magic, (char *)buffer + 1024, 4);
++			darwin_ubd_read_logged = 1;
++			os_warn("Darwin ubd read fd=%d len=%d off=%#llx n=%d magic=%#x buf=%#lx\n",
++				fd, length, (unsigned long long)offset, completed,
++				magic, (unsigned long)buffer);
++		}
 +	}
 +	return completed;
 +}
