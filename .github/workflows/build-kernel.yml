@@ -34,7 +34,7 @@ permissions:
 jobs:
   build-kernel:
     name: Replay + build arm64 Darwin UML kernel
-    runs-on: macos-15
+    runs-on: macos-26
 
     steps:
       - name: Checkout kernel project
