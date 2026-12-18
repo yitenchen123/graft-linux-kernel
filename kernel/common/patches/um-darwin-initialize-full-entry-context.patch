@@ -1,0 +1,46 @@
+From: graft <graft@example.com>
+Subject: [PATCH] um: fully initialize a Darwin task's first switch context
+
+A task entered by kernel_longjmp() has its whole AAPCS64 callee-saved set
+restored from jmp_buf in one shot (x19..x28, fp, lr, sp, pc).  new_thread()
+used to write only JB_IP and JB_SP and (via the entry-returns patch) LR,
+leaving fp/x19..x28 as whatever the task_struct slab happened to contain.
+When that residue is zero or stale the first context restore resumes with a
+bogus frame chain, and an unwind or accidental return fetches from address 0.
+
+Initialize the remaining saved slots deterministically: callee-saved
+registers and the frame pointer to zero, a valid AAPCS64 leaf-frame chain
+terminator.  This removes the undefined register state at task entry rather
+than merely diagnosing it.
+---
+ arch/um/os-Darwin/skas/process.c | 18 +++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/arch/um/os-Darwin/skas/process.c b/arch/um/os-Darwin/skas/process.c
+--- a/arch/um/os-Darwin/skas/process.c
++++ b/arch/um/os-Darwin/skas/process.c
+@@ -265,6 +265,24 @@ void new_thread(void *stack, jmp_buf *buffer, void (*handler)(void))
+ 	 * the task that did it rather than a bare fetch from address zero.
+ 	 */
+ 	(*buffer)[0].lr = (unsigned long)new_thread_returned;
++	/* kernel_longjmp restores the entire AAPCS64 callee-saved set and the
++	 * frame/link registers in one shot.  task_struct comes from a slab, so
++	 * fp/x19..x28 are otherwise undefined; a zeroed or stale frame chain
++	 * makes the first task resume unwind into an instruction fetch from
++	 * address 0.  Give the entry context a deterministic, valid AAPCS64
++	 * leaf frame terminator: zero callee-saved registers and frame pointer.
++	 */
++	(*buffer)[0].x19 = 0;
++	(*buffer)[0].x20 = 0;
++	(*buffer)[0].x21 = 0;
++	(*buffer)[0].x22 = 0;
++	(*buffer)[0].x23 = 0;
++	(*buffer)[0].x24 = 0;
++	(*buffer)[0].x25 = 0;
++	(*buffer)[0].x26 = 0;
++	(*buffer)[0].x27 = 0;
++	(*buffer)[0].x28 = 0;
++	(*buffer)[0].fp  = 0;
+ }
+ 
+ void switch_threads_dead(jmp_buf *from_key, jmp_buf *to_key, int from_dead)
