@@ -1,0 +1,21 @@
+From: Graft <graft@example.com>
+Subject: [PATCH] um: dump exec header on ENOEXEC
+
+Log the first bytes of a rejected executable so we can tell whether
+Android /init is a script, an ELF, or an all-zero misread.
+
+Signed-off-by: Graft <graft@example.com>
+---
+--- a/fs/exec.c
++++ b/fs/exec.c
+@@ -1701,6 +1701,8 @@
+ 	}
+ 	read_unlock(&binfmt_lock);
+ 
++	printk(KERN_ERR "GRAFT ENOEXEC: file=%pD buf=%*phN\n",
++	       bprm->file, 24, bprm->buf);
+ 	return -ENOEXEC;
+ }
+ 
+-- 
+2.43.0

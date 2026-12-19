@@ -153,3 +153,4 @@ patch	um-trace-darwin-task-stack-reuse.patch
 patch	um-allow-entry-sp-at-stack-top.patch
 patch	um-trace-darwin-switch-out-frame.patch
 patch	um-dump-darwin-switch-history.patch
+patch	um-diag-enoexec-dump-init-header.patch
