@@ -1,0 +1,27 @@
+From: Graft <graft@example.com>
+Subject: [PATCH] um: log zero-filled UBD reads
+
+ubd_pread_full() silently zeroes the buffer and reports success whenever
+os_pread_file() returns 0. Android /init exec reads back all zeros even
+though the EROFS image holds a valid ELF; log when this path is taken so
+we can see the fd/length/offset that produced the zero fill.
+
+Signed-off-by: Graft <graft@example.com>
+---
+--- a/arch/um/drivers/ubd_kern.c
++++ b/arch/um/drivers/ubd_kern.c
+@@ -1505,6 +1505,12 @@
+ 		if (count < 0)
+ 			return count;
+ 		if (count == 0) {
++			static int darwin_ubd_zero_logged;
++			if (darwin_ubd_zero_logged < 40) {
++				darwin_ubd_zero_logged++;
++				os_warn("GRAFT UBD ZERO fd=%d len=%d off=%#llx completed=%d\n",
++					fd, length, (unsigned long long)offset, completed);
++			}
+ 			memset((char *)buffer + completed, 0,
+ 			       length - completed);
+ 			return length;
+-- 
+2.43.0
