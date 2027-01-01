@@ -1,0 +1,30 @@
+From: Graft <graft@example.com>
+Subject: [PATCH] um: log EROFS LZ4 decompressor input/output head bytes
+
+UBD pread returns the correct compressed ELF block, yet execve reads an
+all-zero bprm->buf. Log the LZ4 decompressor's src/dst heads to tell
+whether the decompressor or the page-cache mapping drops the output.
+
+Signed-off-by: Graft <graft@example.com>
+---
+--- a/fs/erofs/decompressor.c
+++++ b/fs/erofs/decompressor.c
+@@ -203,6 +203,17 @@
+ 	else
+ 		ret = LZ4_decompress_safe(src + inputmargin, out,
+ 					  rq->inputsize, rq->outputsize);
++	{
++		static int darwin_lz4_logged;
++		if (darwin_lz4_logged < 20) {
++			int sin = rq->inputsize > 8 ? 8 : rq->inputsize;
++			int sout = rq->outputsize > 8 ? 8 : rq->outputsize;
++			darwin_lz4_logged++;
++			erofs_err(rq->sb, "GRAFT LZ4 in=%u out=%u ret=%d src=%*phN dst=%*phN",
++				  rq->inputsize, rq->outputsize, ret,
++				  sin, src + inputmargin, sout, out);
++		}
++	}
+ 
+ 	if (ret != rq->outputsize) {
+-- 
+2.43.0

@@ -156,3 +156,4 @@ patch	um-dump-darwin-switch-history.patch
 patch	um-diag-enoexec-dump-init-header.patch
 patch	um-diag-ubd-zero-read.patch
 patch	um-diag-ubd-read-trace.patch
+patch	um-diag-erofs-lz4-output.patch
