@@ -9,7 +9,7 @@ Signed-off-by: Graft <graft@example.com>
 ---
 --- a/fs/erofs/decompressor.c
 ++++ b/fs/erofs/decompressor.c
-@@ -203,6 +203,17 @@
+@@ -203,4 +203,15 @@
  	else
  		ret = LZ4_decompress_safe(src + inputmargin, out,
  					  rq->inputsize, rq->outputsize);
