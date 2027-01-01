@@ -1,0 +1,30 @@
+From: Graft <graft@example.com>
+Subject: [PATCH] um: trace UBD pread offsets and returned bytes
+
+Log the first 60 UBD pread calls (fd, length, offset, returned count, and
+the first 8 bytes read) so an all-zero /init exec can be pinned on either
+the host pread bridge or the EROFS decompression path.
+
+Signed-off-by: Graft <graft@example.com>
+---
+--- a/arch/um/drivers/ubd_kern.c
+++++ b/arch/um/drivers/ubd_kern.c
+@@ -1509,6 +1509,15 @@
+ 		if (count < 0)
+ 			return count;
++		{
++			static int darwin_ubd_trace_logged;
++			if (darwin_ubd_trace_logged < 60) {
++				int show = count > 8 ? 8 : count;
++				darwin_ubd_trace_logged++;
++				os_warn("GRAFT UBD TRACE fd=%d len=%d off=%#llx n=%d head=%*phN\n",
++					fd, length - completed,
++					(unsigned long long)(offset + completed), count,
++					show, (char *)buffer + completed);
++			}
++		}
+ 		if (count == 0) {
+ 			static int darwin_ubd_zero_logged;
+ 			if (darwin_ubd_zero_logged < 40) {
+-- 
+2.43.0
